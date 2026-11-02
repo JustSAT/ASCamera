@@ -59,4 +59,14 @@ protocol CameraEngine: Sendable {
     /// exported video orientation matches the preview. The angle is resolved on the main actor by
     /// ``Camera`` from the active ``OrientationStrategy`` and current device orientation.
     func setVideoRotationAngle(_ angle: CGFloat) async
+
+    /// The rotation angle the active capture device reports for an upright picture in the given
+    /// interface orientation, or `nil` when the device cannot say (older systems, no camera yet,
+    /// engines without hardware). Callable from the main actor, so the preview can read it
+    /// synchronously.
+    nonisolated func sensorRotationAngle(for orientation: DeviceOrientation) -> CGFloat?
+}
+
+extension CameraEngine {
+    nonisolated func sensorRotationAngle(for orientation: DeviceOrientation) -> CGFloat? { nil }
 }

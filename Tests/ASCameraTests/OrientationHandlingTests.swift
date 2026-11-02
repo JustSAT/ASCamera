@@ -117,4 +117,35 @@ struct OrientationHandlingTests {
         #expect(await engine.lastRotationAngle == 0)
         #expect(camera.previewRotationAngle == 0)
     }
+
+    @Test("The angle the capture device reports is pushed to the engine and the preview")
+    func sensorAngleIsPushed() async throws {
+        let engine = FakeCameraEngine()
+        engine.setSensorAngles([.back: 90, .front: 0])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait).position(.front),
+            engine: engine
+        )
+        try await camera.start()
+
+        #expect(await engine.lastRotationAngle == 0)
+        #expect(camera.previewRotationAngle == 0)
+    }
+
+    @Test("Switching cameras pushes the angle of the new device, not of the old one")
+    func switchCameraPushesNewDeviceAngle() async throws {
+        let engine = FakeCameraEngine()
+        engine.setSensorAngles([.back: 90, .front: 0])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait),
+            engine: engine
+        )
+        try await camera.start()
+        #expect(await engine.lastRotationAngle == 90)
+
+        try await camera.updateConfiguration(camera.configuration.position(.front))
+
+        #expect(await engine.lastRotationAngle == 0)
+        #expect(camera.previewRotationAngle == 0)
+    }
 }

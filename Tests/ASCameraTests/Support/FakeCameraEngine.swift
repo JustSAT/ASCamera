@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import os
 @testable import ASCamera
 
 /// An in-memory ``CameraEngine`` used to drive ``Camera`` deterministically in tests, with no
@@ -10,6 +11,13 @@ actor FakeCameraEngine: CameraEngine {
 
     nonisolated let eventStream: AsyncStream<CameraEngineEvent>
     private nonisolated let eventContinuation: AsyncStream<CameraEngineEvent>.Continuation
+
+    /// The sensor angle the fake device reports per camera position, standing in for the capture
+    /// device's rotation coordinator. Positions without an entry report `nil`, like an engine that
+    /// cannot ask its device.
+    private nonisolated let sensorState = OSAllocatedUnfairLock(
+        initialState: SensorState(position: .back, angles: [:])
+    )
 
     private(set) var applyCount = 0
     private(set) var startCount = 0
@@ -48,6 +56,14 @@ actor FakeCameraEngine: CameraEngine {
 
     func clearRotationAngle() { lastRotationAngle = nil }
 
+    nonisolated func setSensorAngles(_ angles: [CameraPosition: CGFloat]) {
+        sensorState.withLock { $0.angles = angles }
+    }
+
+    nonisolated func sensorRotationAngle(for orientation: DeviceOrientation) -> CGFloat? {
+        sensorState.withLock { $0.angles[$0.position] }
+    }
+
     func setApplyError(_ error: CameraError?) { applyError = error }
     func setStartRecordingError(_ error: CameraError?) { startRecordingError = error }
     func setResultOnStop(_ result: RecordingResult?) { resultOnStop = result }
@@ -56,6 +72,7 @@ actor FakeCameraEngine: CameraEngine {
 
     func apply(_ configuration: CameraConfiguration) async throws {
         applyCount += 1
+        sensorState.withLock { $0.position = configuration.position }
         lastConfiguration = configuration
         if let applyError { throw applyError }
     }
@@ -86,4 +103,9 @@ actor FakeCameraEngine: CameraEngine {
     func setVideoRotationAngle(_ angle: CGFloat) async {
         lastRotationAngle = angle
     }
+}
+
+private struct SensorState: Sendable {
+    var position: CameraPosition
+    var angles: [CameraPosition: CGFloat]
 }

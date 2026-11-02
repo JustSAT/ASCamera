@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import Foundation
+import os
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -47,6 +48,13 @@ actor CameraSession: CameraEngine {
 
     private let eventStream: AsyncStream<CameraEngineEvent>
     private let eventContinuation: AsyncStream<CameraEngineEvent>.Continuation
+
+    // MARK: Sensor rotation
+
+    /// The coordinator of the current video device. Read from the main actor (the preview asks for
+    /// its angle on every layout pass) and written from this actor when the device changes, hence
+    /// the lock instead of actor isolation.
+    private nonisolated let rotationSource = OSAllocatedUnfairLock<SensorRotationSource?>(initialState: nil)
 
     // MARK: Preview bridge
 
@@ -101,6 +109,7 @@ actor CameraSession: CameraEngine {
         // Reuse the existing input if it already matches the requested position.
         if let videoInput, videoInput.device.position == position.avPosition {
             self.videoDevice = videoInput.device
+            updateRotationSource(for: videoInput.device)
             return
         }
         guard let device = CameraDeviceDiscovery.videoDevice(for: position) else {
@@ -117,6 +126,7 @@ actor CameraSession: CameraEngine {
         session.addInput(input)
         self.videoInput = input
         self.videoDevice = device
+        updateRotationSource(for: device)
     }
 
     private func configureAudioInput(enabled: Bool) {
@@ -384,6 +394,24 @@ actor CameraSession: CameraEngine {
 
     // MARK: - Orientation
 
+    nonisolated func sensorRotationAngle(for orientation: DeviceOrientation) -> CGFloat? {
+        guard #available(iOS 27.0, *),
+              let videoOrientation = orientation.captureVideoOrientation,
+              let source = rotationSource.withLock({ $0 }) else { return nil }
+        return source.coordinator.videoRotationAngleRelative(toDeviceOrientation: videoOrientation)
+    }
+
+    /// A camera switch brings a different sensor, so the coordinator follows the device.
+    private func updateRotationSource(for device: AVCaptureDevice) {
+        let deviceID = device.uniqueID
+        guard rotationSource.withLock({ $0?.deviceID }) != deviceID else { return }
+        let source = SensorRotationSource(
+            deviceID: deviceID,
+            coordinator: AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        )
+        rotationSource.withLock { $0 = source }
+    }
+
     func setVideoRotationAngle(_ angle: CGFloat) async {
         pendingRotationAngle = angle
         applyRotationAngle(angle)
@@ -478,4 +506,29 @@ private struct PendingRemux {
     /// Recording start, re-stamped into the rewrapped file (the sidecar's metadata does not
     /// survive a passthrough export on its own).
     let startDate: Date
+}
+
+/// The coordinator that knows how the sensor of one capture device is mounted.
+private final class SensorRotationSource: @unchecked Sendable {
+    let deviceID: String
+    let coordinator: AVCaptureDevice.RotationCoordinator
+
+    init(deviceID: String, coordinator: AVCaptureDevice.RotationCoordinator) {
+        self.deviceID = deviceID
+        self.coordinator = coordinator
+    }
+}
+
+private extension DeviceOrientation {
+    /// AVFoundation names its orientations after the interface ones (port on the right = landscape
+    /// right), which is how ``Camera`` derives `DeviceOrientation`.
+    var captureVideoOrientation: AVCaptureVideoOrientation? {
+        switch self {
+        case .portrait: return .portrait
+        case .portraitUpsideDown: return .portraitUpsideDown
+        case .landscapeLeft: return .landscapeLeft
+        case .landscapeRight: return .landscapeRight
+        case .unknown: return nil
+        }
+    }
 }

@@ -75,6 +75,44 @@ enum OrientationResolver {
         }
     }
 
+    /// The rotation angle for the camera at `position`, preferring the angle the capture device
+    /// itself reports for the orientation the strategy resolves to.
+    ///
+    /// The fixed tables above describe the sensor mounting of older iPhones. Newer devices mount
+    /// their cameras differently — the Center Stage front camera of the iPhone 17 line and the
+    /// iPad cameras — so a table angle turns their video a quarter or half turn. `sensorAngle`
+    /// asks the device; when it cannot answer (older systems, test doubles) the tables apply.
+    static func rotationAngle(
+        for strategy: OrientationStrategy,
+        deviceOrientation: DeviceOrientation,
+        position: CameraPosition,
+        sensorAngle: (DeviceOrientation) -> CGFloat?
+    ) -> CGFloat {
+        let orientation = resolvedOrientation(for: strategy, deviceOrientation: deviceOrientation)
+        if let angle = sensorAngle(orientation) {
+            return angle
+        }
+        return rotationAngle(for: strategy, deviceOrientation: deviceOrientation, position: position)
+    }
+
+    /// The interface orientation a strategy resolves to: the fixed one for locked strategies, the
+    /// current one (portrait when unknown) for ``OrientationStrategy/device``.
+    static func resolvedOrientation(
+        for strategy: OrientationStrategy,
+        deviceOrientation: DeviceOrientation
+    ) -> DeviceOrientation {
+        switch strategy {
+        case .lockedPortrait:
+            return .portrait
+        case .lockedLandscapeLeft:
+            return .landscapeLeft
+        case .lockedLandscapeRight:
+            return .landscapeRight
+        case .device:
+            return deviceOrientation == .unknown ? .portrait : deviceOrientation
+        }
+    }
+
     private static func angle(for orientation: DeviceOrientation) -> CGFloat {
         switch orientation {
         case .portrait:

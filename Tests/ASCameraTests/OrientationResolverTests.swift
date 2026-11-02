@@ -54,4 +54,53 @@ struct OrientationResolverTests {
             }
         }
     }
+
+    @Test("The sensor angle replaces the table angle")
+    func sensorAngleWins() {
+        for position in CameraPosition.allCases {
+            let angle = OrientationResolver.rotationAngle(
+                for: .device,
+                deviceOrientation: .landscapeLeft,
+                position: position,
+                sensorAngle: { _ in 270 }
+            )
+            #expect(angle == 270)
+        }
+    }
+
+    @Test("The sensor is asked about the orientation the strategy resolves to")
+    func sensorAskedForResolvedOrientation() {
+        func asked(_ strategy: OrientationStrategy, _ device: DeviceOrientation) -> DeviceOrientation? {
+            var orientation: DeviceOrientation?
+            _ = OrientationResolver.rotationAngle(
+                for: strategy,
+                deviceOrientation: device,
+                position: .front,
+                sensorAngle: { requested in
+                    orientation = requested
+                    return 0
+                }
+            )
+            return orientation
+        }
+        #expect(asked(.lockedPortrait, .landscapeLeft) == .portrait)
+        #expect(asked(.lockedLandscapeLeft, .portrait) == .landscapeLeft)
+        #expect(asked(.lockedLandscapeRight, .portrait) == .landscapeRight)
+        #expect(asked(.device, .portraitUpsideDown) == .portraitUpsideDown)
+        #expect(asked(.device, .unknown) == .portrait)
+    }
+
+    @Test("Without a sensor angle the tables apply")
+    func tablesApplyWithoutSensorAngle() {
+        #expect(
+            OrientationResolver.rotationAngle(
+                for: .device, deviceOrientation: .landscapeLeft, position: .front, sensorAngle: { _ in nil }
+            ) == 0
+        )
+        #expect(
+            OrientationResolver.rotationAngle(
+                for: .device, deviceOrientation: .portrait, position: .back, sensorAngle: { _ in nil }
+            ) == 90
+        )
+    }
 }

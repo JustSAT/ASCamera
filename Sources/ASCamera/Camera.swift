@@ -123,7 +123,8 @@ public final class Camera {
         OrientationResolver.rotationAngle(
             for: configuration.orientation,
             deviceOrientation: currentDeviceOrientation(),
-            position: configuration.position
+            position: configuration.position,
+            sensorAngle: engine.sensorRotationAngle(for:)
         )
     }
 
@@ -182,14 +183,15 @@ public final class Camera {
         // applied without interrupting the feed and must not trigger a transition.
         let interruptsPreview = configuration.position != self.configuration.position
         self.configuration = configuration
-        let angle = recomputeOrientationAngle()
+        recomputeOrientationAngle()
         guard stateMachine.state == .running else { return }
         if interruptsPreview {
             previewTransitionTarget?.beginPreviewTransition()
         }
         do {
             try await engine.apply(configuration)
-            await engine.setVideoRotationAngle(angle)
+            // Resolved after the apply: the sensor mounting belongs to the new device.
+            await engine.setVideoRotationAngle(recomputeOrientationAngle())
         } catch {
             if interruptsPreview {
                 previewTransitionTarget?.endPreviewTransition()
