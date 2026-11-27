@@ -12,6 +12,16 @@ enum DeviceOrientation: Sendable, Equatable {
     case unknown
 }
 
+/// The rotation angle one camera was seen to need in one interface orientation.
+///
+/// It tells how the sensor is mounted, which is enough to work out the angle for every other
+/// orientation (see ``OrientationResolver/rotationAngle(for:calibration:)``).
+struct SensorCalibration: Sendable, Equatable {
+    let position: CameraPosition
+    let orientation: DeviceOrientation
+    let angle: CGFloat
+}
+
 /// Resolves an ``OrientationStrategy`` (plus the current device orientation) into the clockwise
 /// video rotation angle, in degrees, expected by `AVCaptureConnection.videoRotationAngle`.
 ///
@@ -93,6 +103,23 @@ enum OrientationResolver {
             return angle
         }
         return rotationAngle(for: strategy, deviceOrientation: deviceOrientation, position: position)
+    }
+
+    /// The rotation angle for `orientation`, worked out from an angle observed on the same camera.
+    ///
+    /// Turning the device turns every sensor by the same amount, so a camera mounted differently
+    /// from the tables is off by one constant angle in all orientations. The calibration gives
+    /// that constant; the tables give how the angle moves between orientations.
+    static func rotationAngle(
+        for orientation: DeviceOrientation,
+        calibration: SensorCalibration
+    ) -> CGFloat {
+        func tableAngle(_ orientation: DeviceOrientation) -> CGFloat {
+            rotationAngle(for: .device, deviceOrientation: orientation, position: calibration.position)
+        }
+        let mountingOffset = calibration.angle - tableAngle(calibration.orientation)
+        let angle = (tableAngle(orientation) + mountingOffset).truncatingRemainder(dividingBy: 360)
+        return angle < 0 ? angle + 360 : angle
     }
 
     /// The interface orientation a strategy resolves to: the fixed one for locked strategies, the

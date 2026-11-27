@@ -69,6 +69,7 @@ public final class Camera {
     @ObservationIgnored private var pendingStop: CheckedContinuation<RecordingResult, any Error>?
     @ObservationIgnored private var durationContinuations: [UUID: AsyncStream<Duration>.Continuation] = [:]
     @ObservationIgnored private var finishedContinuations: [UUID: AsyncStream<RecordingResult>.Continuation] = [:]
+    @ObservationIgnored private var sensorCalibrations: [CameraPosition: SensorCalibration] = [:]
     @ObservationIgnored private nonisolated(unsafe) var orientationObserver: (any NSObjectProtocol)?
 
     // MARK: - Init
@@ -120,12 +121,25 @@ public final class Camera {
     /// orientation. Read (without mutating observed state) by the preview view on layout, so the
     /// preview re-orients exactly when the interface does — and stays put when the app is locked.
     var currentInterfaceRotationAngle: CGFloat {
-        OrientationResolver.rotationAngle(
+        let calibration = sensorCalibrations[configuration.position]
+        return OrientationResolver.rotationAngle(
             for: configuration.orientation,
             deviceOrientation: currentDeviceOrientation(),
             position: configuration.position,
-            sensorAngle: engine.sensorRotationAngle(for:)
+            sensorAngle: { [engine] orientation in
+                if let angle = engine.sensorRotationAngle(for: orientation) {
+                    return angle
+                }
+                return calibration.map { OrientationResolver.rotationAngle(for: orientation, calibration: $0) }
+            }
         )
+    }
+
+    /// Records the angle the preview saw the system ask for. Before iOS 27 the capture device
+    /// cannot be asked for the angle of an arbitrary orientation, so this observation is what
+    /// tells a differently mounted sensor apart from the fixed tables.
+    func updateSensorCalibration(_ calibration: SensorCalibration) {
+        sensorCalibrations[calibration.position] = calibration
     }
 
     // MARK: - Lifecycle

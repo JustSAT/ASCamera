@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import AVFoundation
+import os
 import UIKit
 
 /// A `UIView` whose backing layer is an `AVCaptureVideoPreviewLayer`, so the live camera feed is
@@ -25,6 +26,11 @@ public final class CameraPreviewUIView: UIView {
     /// The frozen frame covering the feed while the capture device is swapped.
     private var transitionCover: UIView?
 
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationObservation: NSKeyValueObservation?
+    private var lastCalibration: SensorCalibration?
+    private static let logger = Logger(subsystem: "ASCamera", category: "Orientation")
+
     private static let blurInDuration: TimeInterval = 0.12
     private static let fadeOutDuration: TimeInterval = 0.28
     /// The reconfigured session reports back before its first frames reach the layer, so the
@@ -45,11 +51,57 @@ public final class CameraPreviewUIView: UIView {
     /// recording out of sync (see ``Camera/refreshOrientationIfNeeded()``).
     func applyInterfaceOrientation() {
         guard let camera, let connection = previewLayer?.connection else { return }
+        calibrateSensorAngle(of: camera, connection: connection)
         let angle = camera.currentInterfaceRotationAngle
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
         camera.refreshOrientationIfNeeded()
+    }
+
+    /// Hands the camera the angle the system wants for this layer in the current interface
+    /// orientation. The coordinator knows how the sensor of the device behind the connection is
+    /// mounted; it only answers for a layer that is on screen, hence the window check.
+    private func calibrateSensorAngle(of camera: Camera, connection: AVCaptureConnection) {
+        guard let previewLayer,
+              let scene = window?.windowScene,
+              let orientation = DeviceOrientation(scene.interfaceOrientation),
+              let device = connection.inputPorts.lazy.compactMap({ ($0.input as? AVCaptureDeviceInput)?.device }).first
+        else { return }
+
+        if rotationCoordinator?.device !== device {
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+            rotationCoordinator = coordinator
+            // The coordinator can settle on its angle after the layout pass that followed a rotation.
+            rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.applyInterfaceOrientation() }
+            }
+        }
+        guard let rotationCoordinator else { return }
+
+        let calibration = SensorCalibration(
+            position: device.position == .front ? .front : .back,
+            orientation: orientation,
+            angle: rotationCoordinator.videoRotationAngleForHorizonLevelPreview
+        )
+        guard calibration != lastCalibration else { return }
+        lastCalibration = calibration
+        Self.logger.info(
+            "Sensor calibration: \(String(describing: calibration.position)) \(String(describing: orientation)) -> \(calibration.angle)"
+        )
+        camera.updateSensorCalibration(calibration)
+    }
+}
+
+private extension DeviceOrientation {
+    init?(_ orientation: UIInterfaceOrientation) {
+        switch orientation {
+        case .portrait: self = .portrait
+        case .portraitUpsideDown: self = .portraitUpsideDown
+        case .landscapeLeft: self = .landscapeLeft
+        case .landscapeRight: self = .landscapeRight
+        default: return nil
+        }
     }
 }
 

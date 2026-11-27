@@ -148,4 +148,47 @@ struct OrientationHandlingTests {
         #expect(await engine.lastRotationAngle == 0)
         #expect(camera.previewRotationAngle == 0)
     }
+
+    @Test("Without an engine angle the calibration observed by the preview is pushed")
+    func previewCalibrationIsPushed() async throws {
+        let engine = FakeCameraEngine()
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait).position(.front),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 0))
+        try await camera.start()
+
+        #expect(await engine.lastRotationAngle == 0)
+        #expect(camera.previewRotationAngle == 0)
+    }
+
+    @Test("A calibration of one camera does not apply to the other")
+    func calibrationIsPerCamera() async throws {
+        let engine = FakeCameraEngine()
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 0))
+        try await camera.start()
+        #expect(await engine.lastRotationAngle == 90)
+
+        try await camera.updateConfiguration(camera.configuration.position(.front))
+        #expect(await engine.lastRotationAngle == 0)
+    }
+
+    @Test("The angle the engine reports wins over the preview calibration")
+    func engineAngleWinsOverCalibration() async throws {
+        let engine = FakeCameraEngine()
+        engine.setSensorAngles([.front: 180])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait).position(.front),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 0))
+        try await camera.start()
+
+        #expect(await engine.lastRotationAngle == 180)
+    }
 }

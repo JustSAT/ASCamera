@@ -103,4 +103,39 @@ struct OrientationResolverTests {
             ) == 90
         )
     }
+
+    @Test("An angle observed in one orientation gives the angles of the others")
+    func calibratedAnglesFollowTheMounting() {
+        // A front camera whose sensor is upright in portrait, where the tables say 90.
+        let calibration = SensorCalibration(position: .front, orientation: .portrait, angle: 0)
+        let expected: [(DeviceOrientation, CGFloat)] = [
+            (.portrait, 0), (.landscapeLeft, 270), (.landscapeRight, 90), (.portraitUpsideDown, 180)
+        ]
+        for (orientation, angle) in expected {
+            #expect(OrientationResolver.rotationAngle(for: orientation, calibration: calibration) == angle)
+        }
+    }
+
+    @Test("A calibration that agrees with the tables changes nothing")
+    func calibrationMatchingTablesIsNeutral() {
+        for position in CameraPosition.allCases {
+            for observed: DeviceOrientation in [.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown] {
+                let calibration = SensorCalibration(
+                    position: position,
+                    orientation: observed,
+                    angle: OrientationResolver.rotationAngle(
+                        for: .device, deviceOrientation: observed, position: position
+                    )
+                )
+                for asked: DeviceOrientation in [.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown] {
+                    #expect(
+                        OrientationResolver.rotationAngle(for: asked, calibration: calibration)
+                            == OrientationResolver.rotationAngle(
+                                for: .device, deviceOrientation: asked, position: position
+                            )
+                    )
+                }
+            }
+        }
+    }
 }
