@@ -178,17 +178,79 @@ struct OrientationHandlingTests {
         #expect(await engine.lastRotationAngle == 0)
     }
 
-    @Test("The angle the engine reports wins over the preview calibration")
-    func engineAngleWinsOverCalibration() async throws {
+    @Test("The angle the engine reports stands when the preview calibration agrees with it")
+    func engineAngleStandsWhenCalibrationAgrees() async throws {
         let engine = FakeCameraEngine()
         engine.setSensorAngles([.front: 180])
         let camera = Camera.makeForTesting(
             configuration: CameraConfiguration().orientation(.lockedPortrait).position(.front),
             engine: engine
         )
-        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 0))
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 180))
         try await camera.start()
 
         #expect(await engine.lastRotationAngle == 180)
+    }
+
+    @Test("A preview calibration that disagrees with the engine corrects the preview and the recording")
+    func calibrationCorrectsEngineAngle() async throws {
+        let engine = FakeCameraEngine()
+        // The device answers for the interface orientation as if it were the body orientation;
+        // the preview layer saw the angle that is actually level.
+        engine.setSensorAngles([.back: 90])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .back, orientation: .portrait, angle: 180))
+        try await camera.start()
+
+        #expect(camera.previewRotationAngle == 180)
+        #expect(await engine.lastRotationAngle == 180)
+
+        await engine.clearRotationAngle()
+        try await camera.startRecording(outputURL: URL(fileURLWithPath: "/tmp/ascamera-test.mov"))
+
+        #expect(await engine.rotationAngleAtRecordingStart == 180)
+    }
+
+    @Test("Switching cameras corrects only the camera that has a calibration")
+    func calibrationAppliesOnlyToItsCameraWithEngineAngles() async throws {
+        let engine = FakeCameraEngine()
+        engine.setSensorAngles([.back: 90, .front: 270])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .back, orientation: .portrait, angle: 180))
+        try await camera.start()
+        #expect(await engine.lastRotationAngle == 180)
+
+        try await camera.updateConfiguration(camera.configuration.position(.front))
+
+        #expect(await engine.lastRotationAngle == 270)
+        #expect(camera.previewRotationAngle == 270)
+
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 0))
+        try await camera.updateConfiguration(camera.configuration.position(.back))
+        try await camera.updateConfiguration(camera.configuration.position(.front))
+
+        #expect(await engine.lastRotationAngle == 0)
+        #expect(camera.previewRotationAngle == 0)
+    }
+
+    @Test("A front camera calibration corrects the engine angle of the front camera")
+    func frontCalibrationCorrectsEngineAngle() async throws {
+        let engine = FakeCameraEngine()
+        engine.setSensorAngles([.front: 270])
+        let camera = Camera.makeForTesting(
+            configuration: CameraConfiguration().orientation(.lockedPortrait).position(.front),
+            engine: engine
+        )
+        camera.updateSensorCalibration(SensorCalibration(position: .front, orientation: .portrait, angle: 90))
+        try await camera.start()
+
+        #expect(await engine.lastRotationAngle == 90)
+        #expect(camera.previewRotationAngle == 90)
     }
 }

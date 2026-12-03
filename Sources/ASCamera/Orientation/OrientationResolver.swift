@@ -15,7 +15,9 @@ enum DeviceOrientation: Sendable, Equatable {
 /// The rotation angle one camera was seen to need in one interface orientation.
 ///
 /// It tells how the sensor is mounted, which is enough to work out the angle for every other
-/// orientation (see ``OrientationResolver/rotationAngle(for:calibration:)``).
+/// orientation (see ``OrientationResolver/rotationAngle(for:calibration:)``), and how far the
+/// interface is turned from the camera body where the device reports its own angles (see
+/// ``OrientationResolver/rotationAngle(for:calibration:sensorAngle:)``).
 struct SensorCalibration: Sendable, Equatable {
     let position: CameraPosition
     let orientation: DeviceOrientation
@@ -119,6 +121,29 @@ enum OrientationResolver {
         }
         let mountingOffset = calibration.angle - tableAngle(calibration.orientation)
         let angle = (tableAngle(orientation) + mountingOffset).truncatingRemainder(dividingBy: 360)
+        return angle < 0 ? angle + 360 : angle
+    }
+
+    /// The rotation angle for `orientation` on a device that can be asked for it, corrected by an
+    /// angle observed on the preview layer of the same camera.
+    ///
+    /// The device answers for an orientation of its body. ``Camera`` asks it about the interface
+    /// orientation, and the two can be a constant turn apart — the inner screen of a foldable is
+    /// landscape while the half that carries the camera is held upright. The preview layer knows
+    /// where it sits in the interface, so the angle it observed gives that constant; the device
+    /// gives how the angle moves between orientations. When both agree the device angle stands.
+    /// Without a device angle the tables take its place (see ``rotationAngle(for:calibration:)``).
+    static func rotationAngle(
+        for orientation: DeviceOrientation,
+        calibration: SensorCalibration,
+        sensorAngle: (DeviceOrientation) -> CGFloat?
+    ) -> CGFloat {
+        guard let deviceAngle = sensorAngle(orientation),
+              let calibratedDeviceAngle = sensorAngle(calibration.orientation) else {
+            return rotationAngle(for: orientation, calibration: calibration)
+        }
+        let interfaceOffset = calibration.angle - calibratedDeviceAngle
+        let angle = (deviceAngle + interfaceOffset).truncatingRemainder(dividingBy: 360)
         return angle < 0 ? angle + 360 : angle
     }
 

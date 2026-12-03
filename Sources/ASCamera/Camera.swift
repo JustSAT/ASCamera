@@ -120,6 +120,8 @@ public final class Camera {
     /// The rotation angle the preview should currently apply, computed live from the interface
     /// orientation. Read (without mutating observed state) by the preview view on layout, so the
     /// preview re-orients exactly when the interface does — and stays put when the app is locked.
+    /// The angle the capture device reports is corrected by the one observed on the preview layer
+    /// (see ``updateSensorCalibration(_:)``).
     var currentInterfaceRotationAngle: CGFloat {
         let calibration = sensorCalibrations[configuration.position]
         return OrientationResolver.rotationAngle(
@@ -127,19 +129,28 @@ public final class Camera {
             deviceOrientation: currentDeviceOrientation(),
             position: configuration.position,
             sensorAngle: { [engine] orientation in
-                if let angle = engine.sensorRotationAngle(for: orientation) {
-                    return angle
-                }
-                return calibration.map { OrientationResolver.rotationAngle(for: orientation, calibration: $0) }
+                guard let calibration else { return engine.sensorRotationAngle(for: orientation) }
+                return OrientationResolver.rotationAngle(
+                    for: orientation,
+                    calibration: calibration,
+                    sensorAngle: engine.sensorRotationAngle(for:)
+                )
             }
         )
     }
 
     /// Records the angle the preview saw the system ask for. Before iOS 27 the capture device
     /// cannot be asked for the angle of an arbitrary orientation, so this observation is what
-    /// tells a differently mounted sensor apart from the fixed tables.
+    /// tells a differently mounted sensor apart from the fixed tables. From iOS 27 on it corrects
+    /// the device angle where the interface orientation is not the orientation of the camera body.
     func updateSensorCalibration(_ calibration: SensorCalibration) {
         sensorCalibrations[calibration.position] = calibration
+    }
+
+    /// The angle the capture device itself reports for `orientation`, before any calibration.
+    /// Exposed to the preview for diagnostics only.
+    func deviceReportedRotationAngle(for orientation: DeviceOrientation) -> CGFloat? {
+        engine.sensorRotationAngle(for: orientation)
     }
 
     // MARK: - Lifecycle

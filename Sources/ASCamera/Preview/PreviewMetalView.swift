@@ -86,10 +86,16 @@ public final class CameraPreviewUIView: UIView {
         )
         guard calibration != lastCalibration else { return }
         lastCalibration = calibration
-        Self.logger.info(
-            "Sensor calibration: \(String(describing: calibration.position)) \(String(describing: orientation)) -> \(calibration.angle)"
-        )
         camera.updateSensorCalibration(calibration)
+        let deviceAngle = camera.deviceReportedRotationAngle(for: orientation).map { "\($0)" } ?? "nil"
+        // Kept at the default level so it reaches a sysdiagnose from a device we cannot test on.
+        Self.logger.notice(
+            """
+            Sensor calibration: \(String(describing: calibration.position), privacy: .public) \
+            \(String(describing: orientation), privacy: .public) -> preview \(calibration.angle), \
+            device \(deviceAngle, privacy: .public), applied \(camera.currentInterfaceRotationAngle)
+            """
+        )
     }
 }
 

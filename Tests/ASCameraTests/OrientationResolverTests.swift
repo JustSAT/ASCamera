@@ -116,6 +116,86 @@ struct OrientationResolverTests {
         }
     }
 
+    @Test("A calibration that agrees with the device angle changes nothing")
+    func calibrationMatchingDeviceAngleIsNeutral() {
+        for observed in Self.orientations {
+            let calibration = SensorCalibration(
+                position: .back, orientation: observed, angle: Self.deviceAngle(observed)
+            )
+            for asked in Self.orientations {
+                #expect(
+                    OrientationResolver.rotationAngle(
+                        for: asked, calibration: calibration, sensorAngle: Self.deviceAngle
+                    ) == Self.deviceAngle(asked)
+                )
+            }
+        }
+    }
+
+    @Test("A preview a quarter turn off the device angle shifts every orientation")
+    func calibrationShiftsDeviceAngle() {
+        // The interface is landscape while the camera body is held upright: the device answers 0
+        // for landscape right, the preview layer needs 90.
+        let calibration = SensorCalibration(position: .back, orientation: .landscapeRight, angle: 90)
+        let expected: [(DeviceOrientation, CGFloat)] = [
+            (.landscapeRight, 90), (.portrait, 180), (.landscapeLeft, 270), (.portraitUpsideDown, 0)
+        ]
+        for (orientation, angle) in expected {
+            #expect(
+                OrientationResolver.rotationAngle(
+                    for: orientation, calibration: calibration, sensorAngle: Self.deviceAngle
+                ) == angle
+            )
+        }
+    }
+
+    @Test("The front camera is shifted by the same turn although its angles run the other way")
+    func calibrationShiftsFrontDeviceAngle() {
+        let calibration = SensorCalibration(position: .front, orientation: .landscapeRight, angle: 270)
+        let expected: [(DeviceOrientation, CGFloat)] = [
+            (.landscapeRight, 270), (.portrait, 180), (.landscapeLeft, 90), (.portraitUpsideDown, 0)
+        ]
+        for (orientation, angle) in expected {
+            #expect(
+                OrientationResolver.rotationAngle(
+                    for: orientation,
+                    calibration: calibration,
+                    sensorAngle: {
+                        OrientationResolver.rotationAngle(for: .device, deviceOrientation: $0, position: .front)
+                    }
+                ) == angle
+            )
+        }
+    }
+
+    @Test("A corrected angle stays within one turn")
+    func correctedAngleIsNormalized() {
+        let halfTurn = SensorCalibration(position: .back, orientation: .portrait, angle: 270)
+        #expect(
+            OrientationResolver.rotationAngle(
+                for: .portraitUpsideDown, calibration: halfTurn, sensorAngle: Self.deviceAngle
+            ) == 90
+        )
+        let quarterTurnBack = SensorCalibration(position: .back, orientation: .portrait, angle: 0)
+        #expect(
+            OrientationResolver.rotationAngle(
+                for: .landscapeRight, calibration: quarterTurnBack, sensorAngle: Self.deviceAngle
+            ) == 270
+        )
+    }
+
+    @Test("Without a device angle the calibration falls back to the tables")
+    func calibrationFallsBackToTables() {
+        let calibration = SensorCalibration(position: .front, orientation: .portrait, angle: 0)
+        for orientation in Self.orientations {
+            #expect(
+                OrientationResolver.rotationAngle(
+                    for: orientation, calibration: calibration, sensorAngle: { _ in nil }
+                ) == OrientationResolver.rotationAngle(for: orientation, calibration: calibration)
+            )
+        }
+    }
+
     @Test("A calibration that agrees with the tables changes nothing")
     func calibrationMatchingTablesIsNeutral() {
         for position in CameraPosition.allCases {
@@ -137,5 +217,14 @@ struct OrientationResolverTests {
                 }
             }
         }
+    }
+
+    private static let orientations: [DeviceOrientation] = [
+        .portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown
+    ]
+
+    /// The angles a back camera mounted like the tables reports for each orientation.
+    private static func deviceAngle(_ orientation: DeviceOrientation) -> CGFloat {
+        OrientationResolver.rotationAngle(for: .device, deviceOrientation: orientation, position: .back)
     }
 }
